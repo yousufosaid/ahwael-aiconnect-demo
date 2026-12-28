@@ -1,0 +1,1 @@
+{"description":"Ahwael structured MENA news data behind an AI Connect chat, via MCP. Sample data only.","engines":{"node":">=18"},"name":"ahwael-aiconnect-demo","private":true,"scripts":{"start":"node server.mjs"},"type":"module","version":"0.1.0"}
