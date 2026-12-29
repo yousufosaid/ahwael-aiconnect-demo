@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https: wss:; frame-src https:; object-src 'none'; base-uri 'self'">
 <title>Ahwael on AI Connect: ask the MENA news data</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; background: #0f1419; color: #e6e9ec; }
@@ -81,7 +82,11 @@
   </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
+<!-- Pinned exact version with SRI hash (sha384 of the 0.1.30 dist file,
+     verified at pin time). Bump version and hash together. -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1.30/dist/aiconnect-elements.js"
+        integrity="sha384-2+P6TzHBaHBA+cIcpH5zj3y/kTGzgPdmmQPHA91wvGhzfxCe4BZ17VMeI4o/jNnE"
+        crossorigin="anonymous"
         data-site-key="tpk_PLACEHOLDER_REPLACE_WITH_YOUR_SITE_KEY" defer></script>
 <script>
 const $ = id => document.getElementById(id);

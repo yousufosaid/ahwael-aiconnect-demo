@@ -70,7 +70,8 @@ The site key is public (`tpk_...`). It grants no data access by itself.
 
 `data/sample-events.json` is a capped sample snapshot: 2,000 records drawn
 evenly from Nov 17 to Nov 30, 2026, facts-only summaries plus metadata, with
-title, source, and URL for citation. No raw publisher text, no API keys, no
+publisher-written title, source, and URL kept for citation; the summaries
+are facts-only and no article body text is included. No API keys, no
 customer data. It is enough to ask real questions (Kuwait in late November is
 a good one) and small enough to publish.
 
@@ -94,6 +95,22 @@ the dataset. Country-level reads should ignore the `REGIONAL` bucket.
 - Backtested signal guidance: weekly content deviation and standing level
   are the two supported reads, with base rates attached. Trend extrapolation
   is explicitly not supported. The demo system prompt carries the same rule.
+
+## Operations notes
+
+- Tests: `npm test` runs a `node:test` suite covering argument validation,
+  filtering, the MCP handshake, and JSON-RPC error codes.
+- Logging: one structured JSON line per tool call (request id, tool name,
+  latency, error or null). No query text or personal data is logged.
+- Rate limiting keys on the socket address by default. Behind a platform
+  proxy that means every visitor shares the proxy's address and one limit.
+  Set `TRUST_PROXY=1` to key on the first `X-Forwarded-For` entry instead,
+  but only when a proxy you control sets or overwrites that header;
+  otherwise clients can spoof it and evade the limit, which is why it is
+  off by default.
+- The AI Connect script is pinned to an exact version with an SRI integrity
+  hash, and the page is served with a Content-Security-Policy allowing the
+  pinned CDN script and same-origin API calls.
 
 ## Screenshots
 

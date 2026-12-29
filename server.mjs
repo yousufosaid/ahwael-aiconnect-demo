@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const events = JSON.parse(readFileSync(join(here, 'data/sample-events.json'), 'utf8'));
@@ -12,6 +13,12 @@ const PORT = process.env.PORT || 8787;
 // Bind loopback by default (local MCP servers should not listen on 0.0.0.0:
 // DNS rebinding). Set HOST=0.0.0.0 when deploying behind a platform proxy.
 const HOST = process.env.HOST || '127.0.0.1';
+// Only trust X-Forwarded-For when explicitly enabled. Behind a platform proxy
+// every visitor otherwise shares the proxy's socket address and one rate
+// limit; but trusting the header unconditionally lets any direct client spoof
+// its IP and evade the limit. Enable TRUST_PROXY=1 only when a proxy you
+// control sets/overwrites the header.
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const MAX_BODY = 1_000_000; // 1 MB: tool calls are small; anything bigger is abuse or a bug
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const CATEGORIES = ['conflict', 'politics', 'culture', 'innovation', 'energy', 'economy'];
@@ -158,6 +165,21 @@ function callTool(name, rawArgs) {
   throw new Error('unknown tool: ' + name);
 }
 
+// One structured JSON log line per tool call: request id, tool, latency,
+// error or null. No query text, no personal data.
+function loggedCallTool(name, args) {
+  const request_id = randomUUID();
+  const start = performance.now();
+  try {
+    const out = callTool(name, args);
+    console.log(JSON.stringify({ request_id, tool: name, latency_ms: Math.round(performance.now() - start), error: null }));
+    return out;
+  } catch (err) {
+    console.log(JSON.stringify({ request_id, tool: name, latency_ms: Math.round(performance.now() - start), error: String(err.message) }));
+    throw err;
+  }
+}
+
 function mcpResult(id, result) { return { jsonrpc: '2.0', id, result }; }
 function mcpError(id, code, message) { return { jsonrpc: '2.0', id, error: { code, message } }; }
 
@@ -184,7 +206,7 @@ function handleMcp(msg) {
     if (!params || typeof params.name !== 'string') return mcpError(id, -32602, 'tools/call requires params.name');
     if (!TOOLS.some(t => t.name === params.name)) return mcpError(id, -32602, 'unknown tool: ' + params.name);
     try {
-      const out = callTool(params.name, params.arguments);
+      const out = loggedCallTool(params.name, params.arguments);
       return mcpResult(id, { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }], structuredContent: out });
     } catch (err) {
       return mcpResult(id, { content: [{ type: 'text', text: String(err.message) }], isError: true });
@@ -195,6 +217,10 @@ function handleMcp(msg) {
 }
 
 const indexHtml = readFileSync(join(here, 'public/index.html'), 'utf8');
+// CSP: pinned CDN script + same-origin API; inline script/style are this
+// page's own. connect-src allows https/wss because the AI Connect wallet
+// flow talks to provider/TensorPass endpoints chosen by the visitor.
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https: wss:; frame-src https:; object-src 'none'; base-uri 'self'";
 
 // Lightweight per-IP rate limit: this is a public demo, not an API product.
 const hits = new Map();
@@ -224,10 +250,12 @@ const server = createServer((req, res) => {
     'access-control-allow-headers': 'content-type, mcp-session-id, mcp-protocol-version'
   };
 
-  if (rateLimited(req.socket.remoteAddress || 'unknown')) return json(429, { error: 'rate limited' }, cors);
+  const forwarded = TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+  const clientIp = forwarded || req.socket.remoteAddress || 'unknown';
+  if (rateLimited(clientIp)) return json(429, { error: 'rate limited' }, cors);
 
   if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': CSP });
     return res.end(req.method === 'HEAD' ? undefined : indexHtml);
   }
   if (req.method === 'GET' && url.pathname === '/health') return json(200, { ok: true, records: events.length }, cors);
@@ -239,7 +267,7 @@ const server = createServer((req, res) => {
   // Fallback REST for the no-wallet search UI: same tools, plain HTTP.
   if (req.method === 'GET' && url.pathname.startsWith('/api/tools/')) {
     const name = url.pathname.split('/').pop();
-    try { return json(200, callTool(name, Object.fromEntries(url.searchParams)), cors); }
+    try { return json(200, loggedCallTool(name, Object.fromEntries(url.searchParams)), cors); }
     catch (err) { return json(400, { error: String(err.message) }, cors); }
   }
 
